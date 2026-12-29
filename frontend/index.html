@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MD Viewer Lite</title>
+  <link rel="stylesheet" href="./fonts/fonts.css" />
+  <link rel="stylesheet" href="./vendor/hljs/github.min.css" />
+  <link rel="stylesheet" href="./css/app.css" />
+</head>
+
+<body>
+  <div id="tabBar" class="tab-bar">
+    <div id="tabList" class="tab-list"></div>
+    <button id="newTabBtn" class="new-tab-btn" title="New Tab (Ctrl+T)" type="button">+</button>
+  </div>
+
+  <div id="tabContextMenu" class="tab-context-menu" role="menu">
+    <div class="tab-context-item" id="ctxMoveNewWindow" role="menuitem">
+      <span class="ctx-icon">🗗</span> Move to New Window
+    </div>
+    <div class="tab-context-sep"></div>
+    <div class="tab-context-item" id="ctxCloseTab" role="menuitem">
+      <span class="ctx-icon">✕</span> Close Tab
+    </div>
+    <div class="tab-context-item" id="ctxCloseOthers" role="menuitem">
+      <span class="ctx-icon">⊘</span> Close Other Tabs
+    </div>
+  </div>
+
+  <div id="findBar" role="search" aria-label="Find in page">
+    <input id="findInput" type="text" placeholder="Find…" autocomplete="off" spellcheck="false" />
+    <span id="findCount"></span>
+    <button id="findPrev" class="icon" type="button" title="Previous (Shift+F3)">↑</button>
+    <button id="findNext" class="icon" type="button" title="Next (F3 / Enter)">↓</button>
+    <button id="findClose" class="icon" type="button" title="Close (Esc)">×</button>
+  </div>
+
+  <aside id="tocPanel" class="toc-panel" hidden>
+    <div class="toc-title">Contents</div>
+    <nav id="tocList" class="toc-list" aria-label="Table of contents"></nav>
+  </aside>
+
+  <main id="layout">
+    <div class="pane editor">
+      <div class="code-editor" id="codeEditor">
+        <pre aria-hidden="true"><code id="sourceHighlight" class="hljs language-markdown"></code></pre>
+        <textarea id="source" spellcheck="false" placeholder="Write Markdown here…"></textarea>
+      </div>
+    </div>
+    <div class="pane preview">
+      <div id="preview" data-dir="auto">
+        <div class="markdown-body empty">
+          Create a new file, open a <code>.md</code>, or paste Markdown source.<br />
+          Inline HTML like <code>&lt;div dir="rtl"&gt;</code> is rendered too.
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <div class="drop-hint">Drop file to open</div>
+  <div id="noticeBar" class="notice-bar" hidden>
+    <span id="noticeText"></span>
+    <button id="noticeReload" class="notice-action" type="button">Reload</button>
+    <button id="noticeDismiss" class="notice-action" type="button">Dismiss</button>
+  </div>
+
+  <script src="./js/bridge.js"></script>
+  <script src="./js/direction.js"></script>
+  <script src="./js/preview.js"></script>
+  <script src="./js/editor.js"></script>
+  <script src="./js/find.js"></script>
+  <script src="./js/toc.js"></script>
+  <script src="./js/tabs.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+
+</html>

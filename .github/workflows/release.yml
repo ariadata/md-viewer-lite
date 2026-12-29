@@ -1,0 +1,82 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check tag matches app version
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $cargo = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          $tauri = (Get-Content tauri.conf.json -Raw | ConvertFrom-Json).version
+          if ($cargo -ne $tauri) {
+            throw "Cargo.toml version $cargo does not match tauri.conf.json version $tauri"
+          }
+          if ($tag -ne "v$cargo") {
+            throw "Tag $tag does not match app version $cargo (expected v$cargo)"
+          }
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "."
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: lts/*
+
+      - name: Install frontend tooling
+        run: npm install
+
+      - name: cargo test
+        run: cargo test
+
+      - name: Build and create draft release
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: MD Viewer Lite ${{ github.ref_name }}
+          releaseBody: See the assets to download this version and install.
+          releaseDraft: true
+          prerelease: false
+          uploadUpdaterJson: false
+          uploadUpdaterSignatures: false
+          args: --bundles nsis
+
+      - name: Write SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem "target/release/bundle/nsis/*-setup.exe" | Select-Object -First 1
+          $portable = Get-Item "target/release/md-viewer-lite.exe"
+          if (-not $installer) { throw "NSIS installer was not produced" }
+          if (-not $portable) { throw "Portable executable was not produced" }
+
+          $lines = foreach ($file in @($installer, $portable)) {
+            $hash = (Get-FileHash -Algorithm SHA256 -Path $file.FullName).Hash.ToLowerInvariant()
+            "$hash  $($file.Name)"
+          }
+          $lines | Set-Content -Path SHA256SUMS.txt -Encoding ascii
+          Get-Content SHA256SUMS.txt
+
+      - name: Upload portable exe and SHA256SUMS.txt
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ github.ref_name }}" "target/release/md-viewer-lite.exe" SHA256SUMS.txt --clobber
