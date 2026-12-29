@@ -53,22 +53,52 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: MD Viewer Lite ${{ github.ref_name }}
-          releaseBody: See the assets to download this version and install.
+          releaseBody: |
+            Windows installer and portable build for MD Viewer Lite ${{ github.ref_name }}.
+
+            - Installer: MD-Viewer-Lite-x64-setup.exe
+            - Portable: md-viewer-lite.exe
+            - Checksums: SHA256SUMS.txt
           releaseDraft: true
           prerelease: false
           uploadUpdaterJson: false
           uploadUpdaterSignatures: false
           args: --bundles nsis
 
+      - name: Publish GitHub-safe installer names
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $version = $tag.TrimStart("v")
+          $built = Get-ChildItem "target/release/bundle/nsis/*-setup.exe" | Select-Object -First 1
+          if (-not $built) { throw "NSIS installer was not produced" }
+
+          $versioned = "MD-Viewer-Lite_${version}_x64-setup.exe"
+          $stable = "MD-Viewer-Lite-x64-setup.exe"
+          Copy-Item $built.FullName $versioned -Force
+          Copy-Item $built.FullName $stable -Force
+
+          $assets = @(gh release view $tag --json assets --jq ".assets[].name")
+          foreach ($name in $assets) {
+            if ($name -like "*setup.exe") {
+              gh release delete-asset $tag $name --yes
+            }
+          }
+
+          gh release upload $tag $versioned $stable --clobber
+
       - name: Write SHA256SUMS.txt
         shell: pwsh
         run: |
-          $installer = Get-ChildItem "target/release/bundle/nsis/*-setup.exe" | Select-Object -First 1
+          $tag = "${{ github.ref_name }}"
+          $version = $tag.TrimStart("v")
+          $versioned = Get-Item "MD-Viewer-Lite_${version}_x64-setup.exe"
+          $stable = Get-Item "MD-Viewer-Lite-x64-setup.exe"
           $portable = Get-Item "target/release/md-viewer-lite.exe"
-          if (-not $installer) { throw "NSIS installer was not produced" }
-          if (-not $portable) { throw "Portable executable was not produced" }
 
-          $lines = foreach ($file in @($installer, $portable)) {
+          $lines = foreach ($file in @($versioned, $stable, $portable)) {
             $hash = (Get-FileHash -Algorithm SHA256 -Path $file.FullName).Hash.ToLowerInvariant()
             "$hash  $($file.Name)"
           }
