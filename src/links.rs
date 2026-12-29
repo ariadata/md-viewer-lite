@@ -33,6 +33,34 @@ impl LinkResolution {
     }
 }
 
+/// Extensions that must not be launched through the OS from a Markdown link.
+pub fn is_blocked_open_extension(ext: &str) -> bool {
+    matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "exe"
+            | "com"
+            | "bat"
+            | "cmd"
+            | "ps1"
+            | "psm1"
+            | "vbs"
+            | "vbe"
+            | "js"
+            | "jse"
+            | "wsf"
+            | "wsh"
+            | "msi"
+            | "msp"
+            | "scr"
+            | "pif"
+            | "lnk"
+            | "cpl"
+            | "reg"
+            | "hta"
+            | "jar"
+    )
+}
+
 /// Extensions the viewer opens in a tab instead of handing to the OS.
 pub fn is_viewable_extension(ext: &str) -> bool {
     matches!(
@@ -206,6 +234,15 @@ mod tests {
         let doc = dir.path().join("readme.md");
         fs::write(&doc, "# hello").unwrap();
         (dir, doc)
+    }
+
+    #[test]
+    fn blocks_executable_extensions() {
+        assert!(is_blocked_open_extension("EXE"));
+        assert!(is_blocked_open_extension("ps1"));
+        assert!(is_blocked_open_extension("lnk"));
+        assert!(!is_blocked_open_extension("pdf"));
+        assert!(!is_blocked_open_extension("png"));
     }
 
     #[test]

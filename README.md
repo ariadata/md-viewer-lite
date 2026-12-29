@@ -90,9 +90,7 @@ The GitHub release is created as a draft so the notes can be edited before it is
 
 ## Settings
 
-Settings live in `%APPDATA%\md-viewer-lite\settings.json`. Logs are written to `%TEMP%\md-viewer-lite.log`.
-
-Mermaid needs `'unsafe-eval'` in the content security policy. The rest of the policy stays locked down.
+Settings live in `%APPDATA%\md-viewer-lite\settings.json`. Logs are written to `%APPDATA%\md-viewer-lite\md-viewer-lite.log`.
 
 ## Contributors
 

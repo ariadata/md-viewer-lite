@@ -648,6 +648,14 @@ pub fn sanitize(html: &str) -> String {
                     return None;
                 }
             }
+            if element == "a" && attribute == "href" && lower.starts_with("data:") {
+                return None;
+            }
+            if element == "img" && attribute == "src" && lower.starts_with("data:")
+                && !lower.starts_with("data:image/")
+            {
+                return None;
+            }
             if element == "input" && attribute == "type" && lower != "checkbox" {
                 return None;
             }
@@ -721,6 +729,16 @@ mod tests {
         let html = to_html_basic("[x](javascript:alert(1))\n");
         let lower = html.to_ascii_lowercase();
         assert!(!lower.contains("javascript:alert"), "{html}");
+    }
+
+    #[test]
+    fn data_links_are_removed_and_data_images_stay() {
+        let html = to_html_basic(
+            "<a href=\"data:text/html,hello\">x</a>\n\n<img src=\"data:image/png;base64,aaa\" alt=\"pic\">\n",
+        );
+        let lower = html.to_ascii_lowercase();
+        assert!(!lower.contains("data:text/html"), "{html}");
+        assert!(lower.contains("data:image/png"), "{html}");
     }
 
     #[test]

@@ -391,7 +391,10 @@
         return;
       }
       if (res.type === "external_file" || res.type === "folder") {
-        await MV.openSystemPath(res.resolvedPath);
+        const opened = await MV.openSystemPath(res.resolvedPath);
+        if (!opened) {
+          await MV.infoDialog("Cannot open file", "This file cannot be opened from a Markdown link:\n" + (res.resolvedPath || href));
+        }
         return;
       }
       if (res.type === "not_found") {

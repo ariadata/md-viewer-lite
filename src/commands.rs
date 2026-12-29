@@ -39,9 +39,14 @@ pub fn read_file(state: State<'_, AppState>, path: String) -> Result<FilePayload
     Ok(payload)
 }
 
-/// A path the OS handed us (drag & drop): trusted on arrival.
+/// Open a file the window just received from an OS drop.
+/// The path is accepted only when the drop handler recorded it.
 #[tauri::command]
 pub fn allow_dropped_file(state: State<'_, AppState>, path: String) -> Result<FilePayload, String> {
+    if !state.allowlist.take_drop(Path::new(&path)) {
+        crate::log_debug(&format!("allow_dropped_file denied: {path}"));
+        return Err(format!("access denied: {path}"));
+    }
     let payload = FilePayload::from_path(&path)?;
     state.allowlist.allow_document(Path::new(&path));
     state.watch.watch(Path::new(&path))?;
@@ -86,7 +91,7 @@ pub async fn open_file_dialog(
 
 fn write_document(state: &AppState, path: &str, content: &str) -> SaveResult {
     let path_buf = PathBuf::from(path);
-    if !state.allowlist.is_allowed(&path_buf) {
+    if !state.allowlist.is_writable(&path_buf) {
         return SaveResult::error(format!("access denied: {path}"));
     }
     match std::fs::write(&path_buf, content.as_bytes()) {
@@ -200,6 +205,12 @@ pub fn open_system_path(app: AppHandle, state: State<'_, AppState>, path: String
         crate::log_debug(&format!("open_system_path denied: {path}"));
         return false;
     }
+    if let Some(ext) = p.extension().and_then(|e| e.to_str()) {
+        if links::is_blocked_open_extension(ext) {
+            crate::log_debug(&format!("open_system_path blocked executable: {path}"));
+            return false;
+        }
+    }
     app.opener().open_path(path, None::<&str>).is_ok()
 }
 
@@ -275,11 +286,13 @@ pub fn render_impl(state: &AppState, source: &str, doc_path: Option<&str>) -> Re
 
 #[tauri::command]
 pub fn set_doc_path(state: State<'_, AppState>, path: String) {
-    let p = PathBuf::from(path);
-    if p.is_file() {
-        state.allowlist.allow_document(&p);
-        let _ = state.watch.watch(&p);
+    let p = PathBuf::from(&path);
+    if !p.is_file() || !state.allowlist.is_allowed(&p) {
+        crate::log_debug(&format!("set_doc_path denied: {path}"));
+        return;
     }
+    state.allowlist.allow_document(&p);
+    let _ = state.watch.watch(&p);
 }
 
 #[tauri::command]
@@ -382,7 +395,11 @@ pub fn set_window_title(window: WebviewWindow, title: String) {
 }
 
 #[tauri::command]
-pub fn new_window(file_path: String) -> Result<(), String> {
+pub fn new_window(state: State<'_, AppState>, file_path: String) -> Result<(), String> {
+    if !file_path.trim().is_empty() && !state.allowlist.is_allowed(Path::new(&file_path)) {
+        crate::log_debug(&format!("new_window denied: {file_path}"));
+        return Err(format!("access denied: {file_path}"));
+    }
     crate::spawn_new_window(&file_path)
 }
 

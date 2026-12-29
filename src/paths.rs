@@ -13,6 +13,7 @@ use std::sync::Mutex;
 pub struct PathAllowlist {
     files: Mutex<HashSet<PathBuf>>,
     roots: Mutex<HashSet<PathBuf>>,
+    drops: Mutex<HashSet<PathBuf>>,
 }
 
 impl PathAllowlist {
@@ -28,14 +29,13 @@ impl PathAllowlist {
             return None;
         }
         if let Some(parent) = canonical.parent() {
-            if let Ok(parent) = parent.canonicalize() {
-                if let Ok(mut roots) = self.roots.lock() {
-                    roots.insert(parent);
-                }
+            if let Ok(mut roots) = self.roots.lock() {
+                roots.insert(comparable_path(parent));
             }
         }
+        let stored = comparable_path(&canonical);
         if let Ok(mut files) = self.files.lock() {
-            files.insert(canonical.clone());
+            files.insert(stored);
         }
         Some(canonical)
     }
@@ -44,7 +44,7 @@ impl PathAllowlist {
     /// target that does not exist yet).
     pub fn allow_file(&self, path: &Path) {
         if let Ok(mut files) = self.files.lock() {
-            files.insert(normalize_lexically(path));
+            files.insert(comparable_path(path));
         }
     }
 
@@ -52,17 +52,44 @@ impl PathAllowlist {
     #[cfg(test)]
     pub fn revoke_document(&self, path: &Path) {
         if let Ok(mut files) = self.files.lock() {
-            files.remove(&normalize_lexically(path));
+            files.remove(&comparable_path(path));
         }
+    }
+
+    /// Record a path the OS just dropped on the window. The page may open it
+    /// once, through `take_drop`.
+    pub fn grant_drop(&self, path: &Path) {
+        if !path.is_file() {
+            return;
+        }
+        if let Ok(mut drops) = self.drops.lock() {
+            drops.insert(comparable_path(path));
+        }
+    }
+
+    /// Consume a drop grant. Returns false when the page names a path the
+    /// window did not just receive from the OS.
+    pub fn take_drop(&self, path: &Path) -> bool {
+        let candidate = comparable_path(path);
+        self.drops
+            .lock()
+            .map(|mut drops| drops.remove(&candidate))
+            .unwrap_or(false)
+    }
+
+    /// True when `path` is an opened document or a Save As target.
+    /// Sibling files in the same folder are readable, but not writable.
+    pub fn is_writable(&self, path: &Path) -> bool {
+        let candidate = comparable_path(path);
+        self.files
+            .lock()
+            .map(|files| files.contains(&candidate))
+            .unwrap_or(false)
     }
 
     /// True when reading `path` is permitted.
     pub fn is_allowed(&self, path: &Path) -> bool {
-        let candidate = match path.canonicalize() {
-            Ok(p) => p,
-            // Non-existent paths (save targets) are compared lexically.
-            Err(_) => normalize_lexically(path),
-        };
+        let candidate = comparable_path(path);
 
         if let Ok(files) = self.files.lock() {
             if files.contains(&candidate) {
@@ -85,8 +112,35 @@ impl PathAllowlist {
     }
 }
 
-fn normalize_lexically(path: &Path) -> PathBuf {
-    crate::links::normalize(&path.to_path_buf())
+/// Path form used for allowlist storage and lookup.
+///
+/// Windows `canonicalize` returns a `\\?\` verbatim path. A sibling that does
+/// not exist yet cannot be canonicalized, so the parent directory is resolved
+/// and the file name is kept. The verbatim prefix is then removed so both
+/// forms compare equal.
+fn comparable_path(path: &Path) -> PathBuf {
+    let resolved = if let Ok(canonical) = path.canonicalize() {
+        canonical
+    } else if let (Some(parent), Some(name)) = (path.parent(), path.file_name()) {
+        match parent.canonicalize() {
+            Ok(parent) => parent.join(name),
+            Err(_) => crate::links::normalize(&path.to_path_buf()),
+        }
+    } else {
+        crate::links::normalize(&path.to_path_buf())
+    };
+    strip_verbatim_prefix(resolved)
+}
+
+fn strip_verbatim_prefix(path: PathBuf) -> PathBuf {
+    let text = path.to_string_lossy();
+    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{rest}"));
+    }
+    if let Some(rest) = text.strip_prefix(r"\\?\") {
+        return PathBuf::from(rest);
+    }
+    path
 }
 
 #[cfg(test)]
@@ -153,5 +207,33 @@ mod tests {
         list.allow_file(&target);
         assert!(list.is_allowed(&target));
         assert!(!list.is_allowed(&dir.path().join("other.md")));
+    }
+
+    #[test]
+    fn write_is_limited_to_opened_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let doc = dir.path().join("doc.md");
+        let sibling = dir.path().join("other.md");
+        fs::write(&doc, "x").unwrap();
+        fs::write(&sibling, "y").unwrap();
+
+        let list = PathAllowlist::new();
+        list.allow_document(&doc).unwrap();
+        assert!(list.is_writable(&doc));
+        assert!(list.is_allowed(&sibling));
+        assert!(!list.is_writable(&sibling));
+    }
+
+    #[test]
+    fn drop_grant_is_required_and_consumed() {
+        let dir = tempfile::tempdir().unwrap();
+        let doc = dir.path().join("drop.md");
+        fs::write(&doc, "x").unwrap();
+
+        let list = PathAllowlist::new();
+        assert!(!list.take_drop(&doc));
+        list.grant_drop(&doc);
+        assert!(list.take_drop(&doc));
+        assert!(!list.take_drop(&doc));
     }
 }

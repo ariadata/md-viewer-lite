@@ -153,6 +153,9 @@
   /* Native drag & drop: Tauri gives us the real path, which the HTML5
    * DataTransfer API never exposes in WebView2. */
   api.onNativeDrop = function (handler) {
+    listen("native-file-drop", function (path) {
+      if (path) handler(String(path));
+    });
     if (!webviewApi || typeof webviewApi.getCurrentWebview !== "function") return;
     let current = null;
     try {
@@ -176,8 +179,6 @@
       } else if (payload.type === "drop") {
         inside = false;
         document.body.classList.remove("dragging");
-        const paths = payload.paths || [];
-        if (paths.length) handler(paths[0]);
       }
     }).catch(function (err) {
       console.warn("drag-drop listener unavailable:", err);

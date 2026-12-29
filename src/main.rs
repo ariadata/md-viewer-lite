@@ -30,8 +30,23 @@ use tauri::{Emitter, Manager};
 /// below carries it into the plugin callback without a second lock.
 static FORWARD_ENABLED: Mutex<bool> = Mutex::new(true);
 
+const LOG_MAX_BYTES: u64 = 1_048_576;
+
+pub fn log_path() -> PathBuf {
+    settings::settings_dir().join("md-viewer-lite.log")
+}
+
 pub fn log_debug(msg: &str) {
-    let path = std::env::temp_dir().join("md-viewer-lite.log");
+    let dir = settings::settings_dir();
+    if std::fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    let path = log_path();
+    if let Ok(meta) = std::fs::metadata(&path) {
+        if meta.len() > LOG_MAX_BYTES {
+            let _ = std::fs::write(&path, b"");
+        }
+    }
     if let Ok(mut f) = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -178,6 +193,24 @@ fn main() {
         .register_uri_scheme_protocol(markdown::ASSET_SCHEME, |ctx, request| {
             assets::handle(ctx, request)
         })
+        .on_window_event(|window, event| {
+            let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event else {
+                return;
+            };
+            let state = window.state::<AppState>();
+            let mut first = None;
+            for path in paths {
+                if path.is_file() {
+                    state.allowlist.grant_drop(path);
+                    if first.is_none() {
+                        first = Some(path.to_string_lossy().to_string());
+                    }
+                }
+            }
+            if let Some(path) = first {
+                let _ = window.emit("native-file-drop", path);
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             commands::get_initial_file,
             commands::read_file,
@@ -287,5 +320,13 @@ mod tests {
         assert!(has_new_window_flag(&args));
         let args = vec!["app.exe".into(), "file.md".into()];
         assert!(!has_new_window_flag(&args));
+    }
+
+    #[test]
+    fn log_lives_in_the_app_settings_dir() {
+        let path = log_path();
+        assert!(path.starts_with(settings::settings_dir()));
+        assert_eq!(path.file_name().unwrap(), "md-viewer-lite.log");
+        assert_ne!(path, std::env::temp_dir().join("md-viewer-lite.log"));
     }
 }
