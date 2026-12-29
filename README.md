@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="logo.png" alt="MD Viewer Lite" width="220">
+  <img src="icons/logo.png" alt="MD Viewer Lite" width="220">
 </p>
 
 <h1 align="center">MD Viewer Lite</h1>
